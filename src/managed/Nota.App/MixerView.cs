@@ -71,7 +71,9 @@ public sealed partial class MixerView : UserControl
     // Section heights per layout (specs/070): the height fitting is the same for both.
     private sealed record StripMetrics(double Width, double Header, double Io, double Sends, double Pan,
         double FaderMin, double FaderComfort, double FaderMax, double FaderPad, double Buttons);
-    private static readonly StripMetrics Regular = new(154, 24, 34, 42, 38, 72, 120, 190, 16, 28);
+    // Local change: Ableton-style regular strips (MixerView.Ableton.cs) — pan, dB and buttons live
+    // beside the meter, so the fader section has a taller floor and no separate pan/button rows.
+    private static readonly StripMetrics Regular = new(StripW, 24, 34, AbletonSendsH, 0, 170, 210, 300, 16, 0);
     private static readonly StripMetrics CompactMetrics = new(72, 24, 18, 42, 22, 72, 120, 220, 8, 66);
     private StripMetrics M => _compact ? CompactMetrics : Regular;
     private double FaderMax => M.FaderMax;
@@ -237,7 +239,7 @@ public sealed partial class MixerView : UserControl
 
     // A strip's always-shown part (header, pan, dB, M/S/Arm) without the fader, plus the group
     // bars above the strips, which always stay (specs/070).
-    private double CoreH => BandsH + HeaderH + PanH + FaderPad + _dbH + ButtonsH + StripBorder;
+    private double CoreH => BandsH + HeaderH + PanH + FaderPad + (_compact ? _dbH : 0) + ButtonsH + StripBorder;
     private double BandsH => _maxDepth * GroupBandsLayer.BarH;
 
     /// <summary>The smallest height (design units) at which a strip's core still fits — header,
@@ -245,7 +247,7 @@ public sealed partial class MixerView : UserControl
     public double MinContentHeight => CoreH + FaderMin + RowPad + FooterH + MapPad;
 
     /// <summary>The height at which every strip shows in full (I/O, sends, the full fader).</summary>
-    public double NaturalContentHeight => CoreH + FaderMax + IoH + SendsH + RowPad + FooterH + MapPad;
+    public double NaturalContentHeight => CoreH + FaderMax + IoH + SendsH + (_compact ? 0 : FxNatural) + RowPad + FooterH + MapPad;
 
     // The Stereo Map layout's grid margin (8 above and below the strip column).
     private const double MapMargin = 8;
@@ -307,6 +309,8 @@ public sealed partial class MixerView : UserControl
         _row.Children.Clear();
         _meters.Clear();
         _sendFaders.Clear();
+        _sendKnobs.Clear();
+        _fxSections.Clear();
         _sendSections.Clear();
         _ioSections.Clear();
         _faderGrids.Clear();
@@ -546,6 +550,7 @@ public sealed partial class MixerView : UserControl
             double v = _engine.GetTrackSend(id, bus);
             if (Math.Abs(send.Value - v) > 1e-3) send.Value = v;
         }
+        SyncSendKnobs();
         FollowStrips();
         UpdateHiddenState();
         SyncPanLaw();   // undo/redo or a load elsewhere may have changed it
@@ -590,6 +595,7 @@ public sealed partial class MixerView : UserControl
         var col = new StackPanel();
 
         col.Children.Add(Header(TrackNames.Of(_engine, ti), color, Card, ti.IsGroup ? entry : null));
+        col.Children.Add(AbletonFx(id));   // Local change: Logic-style insert slots
 
         string io1 = isReturn ? Loc.T("mixer.return_in") : ti.IsGroup ? Loc.T("mixer.group_in") : ti.IsInstrument ? Loc.T("mixer.midi_in") : Loc.T("mixer.in_1");
         string io2 = isReturn ? Loc.T("mixer.master")
@@ -602,20 +608,16 @@ public sealed partial class MixerView : UserControl
         col.Children.Add(ioRow);
 
         // A return has no sends; a blank of the same height keeps its fader level with the rest.
-        var sends = isReturn ? Blank(SendsH) : SendsRow(id, returns);
+        var sends = isReturn ? Blank(SendsH) : AbletonSends(id, returns);
         sends.IsVisible = SendsShown;
         _sendSections.Add(sends);
         col.Children.Add(sends);
 
-        col.Children.Add(PanRow(id, ti.Pan, ti.IsGroup));
-        col.Children.Add(FaderRow(id, ti.Volume, color, out var db, out var meter));
-        _meters.Add((id, meter, meter.Push));
-        col.Children.Add(db);
-        col.Children.Add(ButtonsRow(id, ti, isReturn));
+        col.Children.Add(AbletonMain(id, ti.Volume, AbletonPan(id, ti.Pan, ti.IsGroup), AbletonButtons(id, ti, isReturn)));
 
         return new Border
         {
-            Width = 154, Background = Card, BorderBrush = BorderDef, BorderThickness = new Thickness(1),
+            Width = M.Width, Background = Card, BorderBrush = BorderDef, BorderThickness = new Thickness(1),
             CornerRadius = NotaRadius.Group, ClipToBounds = true, Child = col,
         };
     }
@@ -637,6 +639,7 @@ public sealed partial class MixerView : UserControl
     {
         var col = new StackPanel();
         col.Children.Add(Header(Loc.T("common.master"), NotaPalette.Master, MasterBg));
+        col.Children.Add(AbletonFx(_engine.MasterTrackId));   // Local change: master inserts
         _mainOutputShown = MainOutputText();   // specs/089: the pair Main plays on
         var ioRow = IoRow(Loc.T("mixer.sum_bus"), _mainOutputShown);
         ioRow.IsVisible = IoShown;
@@ -649,20 +652,11 @@ public sealed partial class MixerView : UserControl
         sends.IsVisible = SendsShown;
         _sendSections.Add(sends);
         col.Children.Add(sends);
-        col.Children.Add(PanRow(_engine.MasterTrackId, _engine.MasterPan, master: true));
-
-        Control db;
-        var faderRow = FaderRow(-1, GetMasterVolume?.Invoke() ?? 1f, NotaPalette.Master, out db, out var meter);
-        _meters.Add((-1, meter, meter.Push));
-        col.Children.Add(faderRow);
-        col.Children.Add(db);
-        // Master has no M/S/Arm; keep the strip visually aligned with a
-        // spacer where the buttons row sits.
-        col.Children.Add(new Border { Height = 28, BorderBrush = BorderInner, BorderThickness = new Thickness(0, 1, 0, 0) });
+        col.Children.Add(AbletonMain(-1, GetMasterVolume?.Invoke() ?? 1f, AbletonPan(_engine.MasterTrackId, _engine.MasterPan, master: true), null));
 
         return new Border
         {
-            Width = 154, Background = MasterBg, BorderBrush = BorderDef, BorderThickness = new Thickness(1),
+            Width = M.Width, Background = MasterBg, BorderBrush = BorderDef, BorderThickness = new Thickness(1),
             CornerRadius = NotaRadius.Group, ClipToBounds = true, Child = col,
         };
     }
@@ -784,7 +778,28 @@ public sealed partial class MixerView : UserControl
         _ioAuto = _ioVisible && !ioFits;
         _sendsAuto = _sendsVisible && !sendsFits;
         double used = (IoShown ? IoH : 0) + (SendsShown ? SendsH : 0);
-        double fader = Math.Clamp(Math.Floor(avail - used), FaderMin, FaderMax);
+        double fader;
+        if (_compact)
+            // Local change: no upper cap, so a tall compact mixer stretches its meters.
+            fader = double.IsInfinity(avail) ? FaderMax : Math.Max(FaderMin, Math.Floor(avail - used));
+        else
+        {
+            // Local change: the FX slots take the spare height above a meter of normal height
+            // (Ableton's full-screen mixer); they hide first when the mixer is short.
+            // The meter and controls take FaderShare of the strip (68% unless dragged); the FX
+            // slots above get the rest.
+            bool fx = double.IsInfinity(avail) || avail - used >= FaderComfort + FxMin;
+            double fxH = FxNatural;
+            if (!double.IsInfinity(avail))
+            {
+                double strip = h - RowPad;
+                double want = Math.Max(FxMin, Math.Round((1 - FaderShare) * strip) - HeaderH);
+                fxH = fx ? Math.Max(FxMin, Math.Min(want, avail - used - FaderComfort)) : 0;
+            }
+            fader = double.IsInfinity(avail) ? FaderMax : Math.Max(FaderMin, Math.Floor(avail - used - (fx ? fxH : 0)));
+            _fxShown = fx;
+            foreach (var sec in _fxSections) { sec.Host.IsVisible = fx; sec.Host.Height = fxH; }
+        }
 
         foreach (var s in _ioSections) s.IsVisible = IoShown;
         foreach (var s in _sendSections) s.IsVisible = SendsShown;
@@ -885,9 +900,16 @@ public sealed partial class MixerView : UserControl
         // The strip header: a 3px bar in the track colour on top (muted grey for master). A group
         // strip leads with its fold triangle and, folded, ends with its hidden members' state.
         var grid = new Grid { RowDefinitions = new RowDefinitions("3,*") };
-        grid.Children.Add(new Border { Background = topColor, Height = 3, VerticalAlignment = VerticalAlignment.Top });
         double fs = _compact ? 8.5 : 9, pad = _compact ? 4 : 7;
-        var label = new TextBlock { Text = name, FontSize = fs, FontWeight = FontWeight.SemiBold, Foreground = TextPrimary, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+        IBrush ink = TextPrimary;
+        if (_compact) grid.Children.Add(new Border { Background = topColor, Height = 3, VerticalAlignment = VerticalAlignment.Top });
+        else
+        {
+            // Local change: Ableton's title bar — the whole header in the track colour.
+            (bg, ink) = TitleColours(topColor);
+            grid.RowDefinitions = new RowDefinitions("0,*");
+        }
+        var label = new TextBlock { Text = name, FontSize = fs, FontWeight = FontWeight.SemiBold, Foreground = ink, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
         ToolTip.SetTip(label, name);
         var line = new DockPanel { Margin = new Thickness(pad, 0, pad, 0), LastChildFill = true };
         if (group is not null)

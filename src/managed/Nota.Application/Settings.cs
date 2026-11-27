@@ -109,6 +109,8 @@ public sealed class Settings
     /// <summary>Height of the docked Mixer panel in design units, set by dragging its top edge
     /// (specs/054). 0 = its natural height (full strips), clamped to what the window fits.</summary>
     public double MixerDockHeight { get; set; }
+    /// <summary>Local change: the share of a Mixer strip's height below its FX slots (0 = default 0.68).</summary>
+    public double MixerFaderShare { get; set; }
     /// <summary>The Mixer's strip layout (specs/070): false = regular strips, true = compact
     /// 72 px strips. Shared by the docked panel and the pop-out window.</summary>
     public bool MixerCompact { get; set; }

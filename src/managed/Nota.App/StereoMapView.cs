@@ -32,7 +32,7 @@ internal static class FaderScale
     public static double Gain(double frac) => Math.Clamp(frac, 0, 1) * Max;
 }
 
-public sealed class StereoMapView : Control, IValueEntryHost
+public sealed partial class StereoMapView : Control, IValueEntryHost
 {
     // Panel geometry (contract): header and bottom rows, the well's inset and the plot padding.
     private const double HeaderH = 36, BottomH = 32, Inset = 8, Radius = 6;
@@ -218,7 +218,14 @@ public sealed class StereoMapView : Control, IValueEntryHost
 
     private static double PanX(Rect p, double pan) => p.Left + (Math.Clamp(pan, -1, 1) + 1) / 2 * p.Width;
     private static double VolY(Rect p, double gain) => p.Bottom - FaderScale.Frac(gain) * p.Height;
-    private static Point HandleAt(Rect p, in Item it) => new(PanX(p, it.Pan), VolY(p, it.Volume));
+    private static Point ClassicAt(Rect p, in Item it) => new(PanX(p, it.Pan), VolY(p, it.Volume));
+    // Local change: where a handle sits in the current view (Stage, Lanes or Classic).
+    private Point HandleAt(Rect p, in Item it) => _mode switch
+    {
+        MapMode.Stage => StageAt(p, it.Pan, it.Volume),
+        MapMode.Lanes => LaneAt(p, it),
+        _ => ClassicAt(p, it),
+    };
 
     // ---- rendering ----------------------------------------------------------------------
 
@@ -230,8 +237,19 @@ public sealed class StereoMapView : Control, IValueEntryHost
         ctx.DrawRectangle(NotaPalette.SurfaceCard, new Pen(NotaPalette.BorderDefault, 1), new Rect(0.5, 0.5, b.Width - 1, b.Height - 1), Radius, Radius);
         ctx.DrawLine(new Pen(NotaPalette.BorderDefault, 1), new Point(0, HeaderH), new Point(b.Width, HeaderH));
         DrawText(ctx, Loc.T("common.stereo_map"), NotaFonts.SansBold, 10, NotaPalette.TextPrimary, new Point(12, HeaderH / 2), vCenter: true);
+        DrawModeTabs(ctx, b);
         var well = new Rect(Inset, HeaderH + Inset, b.Width - 2 * Inset, b.Height - HeaderH - BottomH - 2 * Inset);
         ctx.DrawRectangle(NotaPalette.BgSunken, new Pen(NotaPalette.BorderDefault, 1), well, NotaRadius.ValueBarValue, NotaRadius.ValueBarValue);
+        if (_mode != MapMode.Classic)
+        {
+            using (ctx.PushClip(well))
+            {
+                if (_mode == MapMode.Stage) RenderStage(ctx, plot); else RenderLanes(ctx, plot);
+            }
+            DrawBottom(ctx, b);
+            DrawTooltip(ctx, plot, b);
+            return;
+        }
         DrawGrid(ctx, plot);
 
         // Clouds, then handles and labels, in draw order.
@@ -279,7 +297,7 @@ public sealed class StereoMapView : Control, IValueEntryHost
 
     private static void DrawHandle(DrawingContext ctx, Rect p, in Item it, bool selected)
     {
-        var c = HandleAt(p, it);
+        var c = ClassicAt(p, it);
         bool dim = it.Muted || it.Dimmed;
         if (selected) ctx.DrawEllipse(null, new Pen(NotaPalette.Accent, 2), c, 11, 11);
         var ring = it.Has && !it.M.Silent && !dim && it.M.Correlation < PhaseAlarm ? NotaPalette.Danger : NotaPalette.BgSunken;
@@ -427,7 +445,8 @@ public sealed class StereoMapView : Control, IValueEntryHost
             var it = _items[_order[k]];
             var c = HandleAt(p, it);
             double dx = pos.X - c.X, dy = pos.Y - c.Y;
-            if (dx * dx + dy * dy <= (HandleR + HitSlop) * (HandleR + HitSlop)) return _order[k];
+            double hr = HitRadius(p, it) + HitSlop;
+            if (dx * dx + dy * dy <= hr * hr) return _order[k];
         }
         return -1;
     }
@@ -436,6 +455,7 @@ public sealed class StereoMapView : Control, IValueEntryHost
     {
         base.OnPointerPressed(e);
         if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+        if (TabAt(e.GetPosition(this)) is { } tab) { e.Handled = true; _mode = tab; s_mode = tab; InvalidateVisual(); return; }
         int idx = HitTest(e.GetPosition(this));
         if (idx < 0) return;
         var it = _items[idx];
@@ -481,8 +501,25 @@ public sealed class StereoMapView : Control, IValueEntryHost
         {
             if (Math.Abs(dx) * 2 / p.Width > Math.Abs(dy) / p.Height) dy = 0; else dx = 0;
         }
-        float pan = (float)Math.Clamp(_dragPan0 + dx * 2 / p.Width, -1, 1);
-        float vol = (float)FaderScale.Gain(FaderScale.Frac(_dragVol0) - dy / p.Height);
+        float pan, vol;
+        if (_mode == MapMode.Stage)
+        {
+            // Stage: sideways is pan (at this depth's width), towards you is louder.
+            double t0 = Depth(_dragVol0);
+            double t = Math.Clamp(t0 + dy / p.Height, 0, 1);
+            pan = (float)Math.Clamp(_dragPan0 + dx / StageHalfW(p, t0), -1, 1);
+            vol = (float)FromDepth(t);
+        }
+        else if (_mode == MapMode.Lanes)
+        {
+            pan = (float)Math.Clamp(_dragPan0 + dx * 2 / LaneRect(p).Width, -1, 1);
+            vol = _dragVol0;
+        }
+        else
+        {
+            pan = (float)Math.Clamp(_dragPan0 + dx * 2 / p.Width, -1, 1);
+            vol = (float)FaderScale.Gain(FaderScale.Frac(_dragVol0) - dy / p.Height);
+        }
         _engine.SetTrackPan(_dragId, pan);
         _engine.SetTrackVolume(_dragId, vol);
         Pull();
@@ -501,6 +538,15 @@ public sealed class StereoMapView : Control, IValueEntryHost
         _dragId = -1;
         e.Pointer.Capture(null);
         if (!_dragMoved) SelectTrack?.Invoke(id);   // a click without a move selects
+    }
+
+    protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
+    {
+        base.OnPointerWheelChanged(e);
+        if (_mode != MapMode.Lanes) return;
+        _laneScroll = Math.Max(0, _laneScroll - e.Delta.Y * LaneH * 2);
+        e.Handled = true;
+        InvalidateVisual();
     }
 
     protected override void OnPointerExited(PointerEventArgs e)

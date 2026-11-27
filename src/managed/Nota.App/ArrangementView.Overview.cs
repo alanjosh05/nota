@@ -104,7 +104,21 @@ public sealed partial class ArrangementView
         int first = (int)Math.Floor(_scrollBeats / bpb) + 1;
         int last = Math.Max(first, (int)Math.Ceiling((_scrollBeats + ViewportBeats) / bpb));
         int total = Math.Max(last, (int)Math.Ceiling(OverviewSpan / bpb));
-        _overviewRange.Text = Loc.F("arrangement.overview.bar", first, last, total);
+        _overviewRange.Text = Loc.F("arrangement.overview.bar", first, last, total) + SongLengthText();
+    }
+
+    // Local change: the song's length in minutes and seconds — from bar 1 to the end of the
+    // last clip, through the tempo map — after the bar range ("… / 27 · 1:05").
+    private double _contentEndBeat;
+
+    private string SongLengthText()
+    {
+        if (_engine is null || _contentEndBeat <= 0) return "";
+        double sec = Math.Max(0, _engine.BeatToSeconds(_contentEndBeat) - _engine.BeatToSeconds(0));
+        int total = (int)Math.Round(sec);
+        string len = total >= 3600 ? $"{total / 3600}:{total / 60 % 60:00}:{total % 60:00}" : $"{total / 60}:{total % 60:00}";
+        ToolTip.SetTip(_overviewRange, $"Song length {total / 60} min {total % 60} sec (bar 1 to the end of the last clip)");
+        return " · " + len;
     }
 
     // Repaint the strip when the playhead crossed into another of its pixels (called from

@@ -78,6 +78,9 @@ public sealed partial class DeviceChainView
     }
 
     // Select exactly these devices (after a paste, a group, an ungroup).
+    /// <summary>Local change: select one audio effect, e.g. when its Mixer FX slot is clicked.</summary>
+    public void RevealEffect(int index) { if (index >= 0 && index < FxCount) SelectDevices(new[] { (ChainKind.Effect, index) }); }
+
     private void SelectDevices(IEnumerable<(ChainKind Kind, int Index)> devices)
         => _sel.Set(devices.Select(d => SlotOf(d.Kind, d.Index)));
 

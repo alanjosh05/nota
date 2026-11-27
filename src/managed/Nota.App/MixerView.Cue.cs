@@ -79,6 +79,7 @@ public sealed partial class MixerView
     {
         var col = new StackPanel();
         col.Children.Add(Header(Loc.T("mixer.cue"), NotaPalette.Accent, MasterBg));
+        col.Children.Add(FxSpacer());   // Local change: level with the strips' FX slots
         // Where it goes and what feeds it, where the strips show their I/O.
         _cueOutputShown = CueOutputText();
         _cueSourcesShown = CueSourcesText();
@@ -97,7 +98,6 @@ public sealed partial class MixerView
         sends.IsVisible = SendsShown;
         _sendSections.Add(sends);
         col.Children.Add(sends);
-        col.Children.Add(Blank(38));
 
         // The Cue level: a listening level, so no undo step and no automation (specs/089).
         float vol = _engine.CueVolume;
@@ -112,19 +112,22 @@ public sealed partial class MixerView
         _cueDb = dbNum;
         var meter = new MeterBar();
         _meters.Add((CueMeterId, meter, meter.Push));
-        var grid = new Grid { Height = _faderH, ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(7, 8) };
+        // Local change: dB box on top-left, fader and meter beside it (Ableton-style strips).
+        var grid = new Grid { Height = _faderH, ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), RowDefinitions = new RowDefinitions("Auto,*"), Margin = new Thickness(6, 8) };
+        var dbBox = VolumeBox(dbNum);
+        dbBox.Margin = new Thickness(0, 0, 4, 4);
+        grid.Children.Add(dbBox);
+        Grid.SetRow(fader, 1);
         grid.Children.Add(fader);
-        Grid.SetColumn(meter, 1);
+        Grid.SetColumn(meter, 2); Grid.SetRowSpan(meter, 2);
         meter.Margin = new Thickness(4, 0, 0, 0);
         grid.Children.Add(meter);
         _faderGrids.Add(grid);
         col.Children.Add(grid);
-        col.Children.Add(dbNum);
-        col.Children.Add(new Border { Height = 28, BorderBrush = BorderInner, BorderThickness = new Thickness(0, 1, 0, 0) });
 
         return new Border
         {
-            Width = 120, Background = MasterBg, BorderBrush = BorderDef, BorderThickness = new Thickness(1),
+            Width = M.Width, Background = MasterBg, BorderBrush = BorderDef, BorderThickness = new Thickness(1),
             CornerRadius = NotaRadius.Group, ClipToBounds = true, Child = col,
         };
     }

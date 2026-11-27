@@ -23,11 +23,15 @@ namespace Nota.App;
 internal sealed class MeterFader : Control
 {
     public const double Max = 1.5;
-    private const double ScaleW = 14, ChannelW = 18, ChannelGap = 3, GutterW = 11, HandleW = 9, HandleH = 10;
+    private const double ScaleW = 14, GutterW = 11, HandleW = 9, HandleH = 10;
+    // Local change: a slim variant (narrow Ableton-style strips) with 6 px channels.
+    private readonly double ChannelW = 18, ChannelGap = 3;
     /// <summary>The control's natural width: scale · two channels · handle gutter.</summary>
-    public const double NaturalWidth = ScaleW + 1 + ChannelW * 2 + ChannelGap + GutterW;
+    public double NaturalWidth => ScaleW + 1 + ChannelW * 2 + ChannelGap + GutterW;
     private static readonly double[] Marks = { 6, 0, -12, -48 };
     private static readonly string[] MarkText = { "+6", "0", "−12", "−48" };
+    private static readonly double[] DenseMarks = { 6, 0, -6, -12, -18, -24, -30, -36, -42, -48, -54 };
+    private static readonly string[] DenseMarkText = { "+6", "0", "−6", "−12", "−18", "−24", "−30", "−36", "−42", "−48", "−54" };
 
     private double _value;
     private double _levelL, _levelR, _holdL, _holdR;
@@ -40,8 +44,9 @@ internal sealed class MeterFader : Control
     public bool Dragging => _drag;
     public double Value => _value;
 
-    public MeterFader(double value)
+    public MeterFader(double value, bool slim = false)
     {
+        if (slim) { ChannelW = 6; ChannelGap = 2; }
         _value = Math.Clamp(value, 0, Max);
         Width = NaturalWidth;
         MinHeight = 40;
@@ -128,11 +133,14 @@ internal sealed class MeterFader : Control
         // Centre the natural layout if the host is wider.
         double x = Math.Max(0, (w - NaturalWidth) / 2);
 
-        for (int i = 0; i < Marks.Length; i++)
+        // Local change: on a tall meter, Ableton's scale — a mark every 6 dB.
+        var marks = h >= 200 ? DenseMarks : Marks;
+        var marksText = h >= 200 ? DenseMarkText : MarkText;
+        for (int i = 0; i < marks.Length; i++)
         {
-            var t = new NotaFormattedText(MarkText[i], System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
+            var t = new NotaFormattedText(marksText[i], System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
                 NotaFonts.Measure, 7, NotaPalette.TextDisabled);
-            double y = (1 - MeterScale.NormDb(Marks[i])) * h - t.Height / 2;
+            double y = (1 - MeterScale.NormDb(marks[i])) * h - t.Height / 2;
             ctx.DrawText(t, new Point(x + ScaleW - 1 - t.Width, Math.Clamp(y, 0, h - t.Height)));
         }
 

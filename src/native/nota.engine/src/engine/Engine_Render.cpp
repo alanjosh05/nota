@@ -4029,8 +4029,16 @@ void Engine::mixGraph(Graph* g, float* out, int32_t frames, double blockStart, d
 // to Cue skips the master chain and fader; without a Cue buffer (offline) it writes nothing.
 void Engine::renderClick(float* out, float* cue, int32_t i, int clickLen, double sr, int32_t dest, float gain) {
     if (clickRemaining_ <= 0) return;
-    const float env = static_cast<float>(clickRemaining_) / static_cast<float>(clickLen);
-    const float s = static_cast<float>(std::sin(clickPhase_)) * env * kMetroGain * gain;
+    // Local change (personal build): a Logic-style woodblock tick instead of a sine beep —
+    // a pitched body (C6 on the downbeat, G5 otherwise) with an 18 ms decay, an inharmonic
+    // knock partial (×2.76) that dies in 6 ms, a soft sub-octave, and a soft 1.5 ms attack (the old beep was sharp on the ears).
+    const double t = static_cast<double>(clickLen - clickRemaining_) / sr;
+    const double f = clickFreq_;
+    const double env = (1.0 - std::exp(-t / 0.0015)) * std::exp(-t / 0.018);
+    const double body = std::sin(kTwoPi * f * t)
+                      + 0.18 * std::sin(kTwoPi * 2.76 * f * t) * std::exp(-t / 0.006)
+                      + 0.25 * std::sin(kTwoPi * 0.5 * f * t);
+    const float s = static_cast<float>(0.6 * body * env) * kMetroGain * gain;
     if (dest != 1) {
         out[i * 2] += s;
         out[i * 2 + 1] += s;
@@ -4039,8 +4047,6 @@ void Engine::renderClick(float* out, float* cue, int32_t i, int clickLen, double
         cue[i * 2] += s;
         cue[i * 2 + 1] += s;
     }
-    clickPhase_ += kTwoPi * clickFreq_ / sr;
-    if (clickPhase_ >= kTwoPi) clickPhase_ -= kTwoPi;
     --clickRemaining_;
 }
 
@@ -4048,7 +4054,7 @@ void Engine::renderMetronome(float* out, int32_t numFrames, double blockStartSam
     if (!transport_.metronomeEnabled()) return;
     const double sr = transport_.sampleRate();
     const int beatsPerBar = transport_.beatsPerBar();
-    const int clickLen = static_cast<int>(0.03 * sr);
+    const int clickLen = static_cast<int>(0.09 * sr);   // Local change: room for the tick's decay
     const int32_t dest = clickDest_.load(std::memory_order_relaxed);
     const float gain = clickGain_.load(std::memory_order_relaxed);
 
@@ -4060,7 +4066,7 @@ void Engine::renderMetronome(float* out, int32_t numFrames, double blockStartSam
                 lastBeatEmitted_ = beat;
                 clickRemaining_ = clickLen;
                 clickPhase_ = 0.0;
-                clickFreq_ = (beat % beatsPerBar == 0) ? 1500.0 : 1000.0;
+                clickFreq_ = (beat % beatsPerBar == 0) ? 1046.5 : 784.0;   // Local change: C6 / G5
             }
         }
         renderClick(out, cueSeg_, i, clickLen, sr, dest, gain);
@@ -4072,7 +4078,7 @@ void Engine::renderMetronome(float* out, int32_t numFrames, double blockStartSam
 bool Engine::renderCountIn(float* out, int32_t numFrames, double spb) {
     const double sr = transport_.sampleRate();
     const int beatsPerBar = std::max(1, transport_.beatsPerBar());
-    const int clickLen = static_cast<int>(0.03 * sr);
+    const int clickLen = static_cast<int>(0.09 * sr);   // Local change: room for the tick's decay
     // countInPos_ is expressed in the signature's beat unit so 6/8 clicks six
     // eighth notes while recorded pickup positions remain quarter-note beats.
     const double inc = spb > 0.0 ? transport_.timeSigDenom() / (4.0 * spb) : 0.0;
@@ -4086,7 +4092,7 @@ bool Engine::renderCountIn(float* out, int32_t numFrames, double spb) {
                 lastCountInBeat_ = beat;
                 clickRemaining_ = clickLen;
                 clickPhase_ = 0.0;
-                clickFreq_ = (beat % beatsPerBar == 0) ? 1500.0 : 1000.0;
+                clickFreq_ = (beat % beatsPerBar == 0) ? 1046.5 : 784.0;   // Local change: C6 / G5
             }
         }
         renderClick(out, cueSeg_, i, clickLen, sr, dest, gain);

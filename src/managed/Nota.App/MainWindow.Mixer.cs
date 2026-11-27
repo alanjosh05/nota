@@ -56,6 +56,15 @@ public partial class MainWindow
         };
         Timeline.TrackSelected += id => _mixer?.FollowSelection(id);
         _mixer.TrackPicked += id => Timeline.SelectTrackFromOutside(id);   // a strip click selects its track (#538)
+        // Local change: a Mixer FX slot opens its effect — a plug-in's window, or the Devices panel
+        // with the built-in selected; the empty slot opens the track's Devices panel.
+        _mixer.FxSlotClicked += (id, idx) =>
+        {
+            if (id != Engine.MasterTrackId) Timeline.SelectTrackFromOutside(id);
+            if (idx >= 0 && Engine.TrackDeviceBuiltinKind(id, idx) < 0) { OpenAddedPluginWindow(id, idx); return; }
+            ShowDevices(id);
+            if (idx >= 0) _deviceChain?.RevealEffect(idx);
+        };
         Timeline.SelectionCleared += () => _mixer?.FollowSelection(-1);
         if (_modular is not null) _modular.TrackActivated += id => _mixer?.FollowSelection(id);
     }
@@ -66,7 +75,11 @@ public partial class MainWindow
     // flips the button by itself; put it back to what is true, since the Mixer may not open.
     private void OnToggleMixerButton(object? sender, RoutedEventArgs e)
     {
-        _commands.Run("view.mixer");
+        // Local change: the toolbar button opens the Mixer docked at the bottom of the window
+        // (its panel's "Open in window" moves it out). A Mixer in its own window comes back in.
+        if (_mixerWindow is not null) SetMixerFloating(false);
+        else if (IsMixerShown) ToggleMixer();
+        else { SetMixerFloating(false); ShowMixer(); }
         SyncMixerToggle();
     }
 

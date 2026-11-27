@@ -72,7 +72,8 @@ internal sealed class MixerWindow : NotaWindow
         {
             Classes = { "ghost" }, Height = 22, Padding = new Thickness(6, 0), Foreground = NotaPalette.TextTertiary,
             HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center,
-            Content = new Glyph(GlyphKind.DockIn),
+            // Local change: labelled, so it is easy to find.
+            Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, Children = { new Glyph(GlyphKind.DockIn), new TextBlock { Text = "Dock in window", FontSize = 11, VerticalAlignment = VerticalAlignment.Center } } },
         };
         ToolTip.SetTip(dockBtn, Loc.T("mixer.dock_the_mixer_in_the"));
         dockBtn.Click += (_, _) => DockRequested?.Invoke();

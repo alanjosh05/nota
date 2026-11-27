@@ -1303,6 +1303,7 @@ public sealed partial class ArrangementView : UserControl
             foreach (var c in t.Clips)
                 end = Math.Max(end, c.StartBeat + c.LengthBeats);
         _totalBeats = Math.Max(64, Math.Ceiling(end / _beatsPerBar) * _beatsPerBar + 16);
+        _contentEndBeat = end;   // Local change: the song length readout
     }
 
     // Keep the horizontal scrollbar's range in sync with the visible width.

@@ -41,6 +41,7 @@ public partial class MainWindow
     private void OnGlobalTransportKey(object? sender, KeyEventArgs e)
     {
         if (_vm is null || Keys.Capturing) return;   // the Shortcuts editor is recording a key
+        if (TypingKeyDown(e)) return;   // Local change: Musical Typing (⌘K) and its extra keys
         // ⌘⇧P / Ctrl+Shift+P: the command palette, from any window and any focus — a text
         // field included, as the chord types nothing (CP-1). Again closes it.
         // A palette key that types something (a bare or ⇧ key) leaves text fields alone.
